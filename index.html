@@ -1,0 +1,1591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lexi - Advanced 3D AI Voice Assistant</title>
+    <meta name="description" content="Real-time voice-controlled 3D AI assistant with speech recognition, Three.js rendering, and hand tracking">
+    
+    <!-- Three.js CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #0f0f23, #1a1a3e);
+            overflow: hidden;
+            height: 100vh;
+            color: white;
+        }
+
+        #app-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        #webcam {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            z-index: 1;
+            opacity: 0.3;
+        }
+
+        #three-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 2;
+        }
+
+        #mediapipe-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 3;
+            pointer-events: none;
+        }
+
+        .ui-overlay {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .status-panel {
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 15px;
+            padding: 20px;
+            min-width: 300px;
+        }
+
+        .status-panel h3 {
+            margin-bottom: 15px;
+            font-size: 1.2em;
+            text-align: center;
+            color: #64ffda;
+        }
+
+        .status-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .status-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.9em;
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #ff4444;
+            transition: all 0.3s ease;
+        }
+
+        .status-dot.status-active {
+            background: #44ff44;
+            box-shadow: 0 0 10px #44ff44;
+        }
+
+        .command-hints {
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 15px;
+            padding: 20px;
+        }
+
+        .command-hints h4 {
+            margin-bottom: 15px;
+            color: #64ffda;
+            font-size: 1em;
+        }
+
+        .hint-tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .hint-tag {
+            background: rgba(100, 255, 218, 0.2);
+            border: 1px solid #64ffda;
+            border-radius: 20px;
+            padding: 6px 12px;
+            font-size: 0.8em;
+            color: #64ffda;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .hint-tag:hover {
+            background: rgba(100, 255, 218, 0.4);
+            transform: translateY(-2px);
+        }
+
+        .voice-indicator {
+            position: absolute;
+            bottom: 40px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+            width: 80px;
+            height: 80px;
+            opacity: 0;
+            transition: all 0.3s ease;
+        }
+
+        .voice-indicator.active {
+            opacity: 1;
+        }
+
+        .voice-ring {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            border: 3px solid #64ffda;
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+
+        .voice-pulse {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            width: 50px;
+            height: 50px;
+            background: radial-gradient(circle, #64ffda, transparent);
+            border-radius: 50%;
+            animation: pulseInner 1.5s infinite ease-in-out;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.2); opacity: 0.7; }
+        }
+
+        @keyframes pulseInner {
+            0%, 100% { transform: scale(1); opacity: 0.8; }
+            50% { transform: scale(1.3); opacity: 0.4; }
+        }
+
+        .transcript-container {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.9);
+            backdrop-filter: blur(15px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 15px;
+            padding: 20px;
+            z-index: 10;
+            max-height: 150px;
+            overflow-y: auto;
+        }
+
+        .transcript-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .transcript-label {
+            color: #64ffda;
+            font-weight: bold;
+        }
+
+        .loading-spinner {
+            width: 20px;
+            height: 20px;
+            border: 2px solid rgba(100, 255, 218, 0.3);
+            border-top: 2px solid #64ffda;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .loading-spinner.active {
+            opacity: 1;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .transcript-content p {
+            margin: 5px 0;
+            line-height: 1.4;
+        }
+
+        .ai-response {
+            color: #64ffda;
+            font-style: italic;
+        }
+
+        .control-panel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            z-index: 10;
+        }
+
+        .control-btn {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            padding: 12px 16px;
+            color: white;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-size: 0.9em;
+            min-width: 160px;
+        }
+
+        .control-btn:hover {
+            background: rgba(255, 255, 255, 0.1);
+            transform: translateY(-2px);
+        }
+
+        .control-btn.primary {
+            background: linear-gradient(135deg, #64ffda, #00bcd4);
+            border-color: #64ffda;
+        }
+
+        .control-btn.secondary {
+            border-color: #ff6b6b;
+            color: #ff6b6b;
+        }
+
+        .control-btn.active {
+            background: rgba(100, 255, 218, 0.2);
+            border-color: #64ffda;
+            color: #64ffda;
+        }
+
+        .btn-icon {
+            font-size: 1.1em;
+        }
+
+        .btn-text {
+            font-weight: 500;
+        }
+
+        .gesture-overlay {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 8;
+            opacity: 0;
+            transition: all 0.3s ease;
+        }
+
+        .gesture-overlay.active {
+            opacity: 1;
+        }
+
+        .gesture-indicator {
+            background: rgba(100, 255, 218, 0.9);
+            color: #0f0f23;
+            padding: 15px 25px;
+            border-radius: 25px;
+            font-weight: bold;
+            font-size: 1.1em;
+            box-shadow: 0 5px 20px rgba(100, 255, 218, 0.4);
+            animation: bounceIn 0.5s ease;
+        }
+
+        @keyframes bounceIn {
+            0% { transform: scale(0.3); opacity: 0; }
+            50% { transform: scale(1.1); opacity: 0.8; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        .loading-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(135deg, #0f0f23, #1a1a3e);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            transition: opacity 0.5s ease;
+        }
+
+        .loading-screen.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .loading-content {
+            text-align: center;
+            max-width: 400px;
+            padding: 40px;
+        }
+
+        .loading-logo {
+            font-size: 4em;
+            margin-bottom: 20px;
+            animation: float 3s ease-in-out infinite;
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-20px); }
+        }
+
+        .loading-content h2 {
+            margin-bottom: 30px;
+            color: #64ffda;
+            font-size: 2em;
+        }
+
+        .loading-progress {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 25px;
+            height: 8px;
+            margin-bottom: 20px;
+            overflow: hidden;
+        }
+
+        .progress-bar {
+            background: linear-gradient(90deg, #64ffda, #00bcd4);
+            height: 100%;
+            border-radius: 25px;
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+
+        .settings-panel {
+            position: absolute;
+            top: 20px;
+            right: 200px;
+            background: rgba(0, 0, 0, 0.9);
+            backdrop-filter: blur(15px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 15px;
+            padding: 20px;
+            z-index: 10;
+            min-width: 250px;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.3s ease;
+        }
+
+        .settings-panel.active {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        .settings-panel h3 {
+            margin-bottom: 20px;
+            color: #64ffda;
+            text-align: center;
+        }
+
+        .setting-group {
+            margin-bottom: 15px;
+        }
+
+        .setting-group label {
+            display: block;
+            margin-bottom: 8px;
+            color: #ccc;
+            font-size: 0.9em;
+        }
+
+        .setting-group input,
+        .setting-group select {
+            width: 100%;
+            padding: 8px;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 5px;
+            color: white;
+        }
+
+        .settings-toggle {
+            position: absolute;
+            top: 180px;
+            right: 20px;
+            width: 50px;
+            height: 50px;
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 50%;
+            color: white;
+            cursor: pointer;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 1.2em;
+            z-index: 10;
+            transition: all 0.3s ease;
+        }
+
+        .settings-toggle:hover {
+            background: rgba(255, 255, 255, 0.1);
+            transform: rotate(45deg);
+        }
+
+        /* Responsive Design */
+        @media (max-width: 768px) {
+            .ui-overlay,
+            .control-panel {
+                position: relative;
+                width: 100%;
+                padding: 10px;
+            }
+            
+            .status-panel,
+            .command-hints {
+                min-width: auto;
+            }
+            
+            .control-panel {
+                flex-direction: row;
+                flex-wrap: wrap;
+                justify-content: center;
+            }
+            
+            .control-btn {
+                min-width: auto;
+                flex: 1;
+                min-width: 120px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Main Container -->
+    <div id="app-container">
+        <!-- Webcam Feed (AR Background) -->
+        <video id="webcam" autoplay muted playsinline></video>
+        
+        <!-- Three.js Canvas -->
+        <canvas id="three-canvas"></canvas>
+        
+        <!-- MediaPipe Canvas for Hand Detection -->
+        <canvas id="mediapipe-canvas"></canvas>
+        
+        <!-- UI Overlay -->
+        <div class="ui-overlay">
+            <!-- Status Panel -->
+            <div class="status-panel">
+                <h3>🤖 Lexi AI Assistant</h3>
+                <div class="status-grid">
+                    <div class="status-item">
+                        <div class="status-dot" id="webcam-status"></div>
+                        <span>Webcam</span>
+                    </div>
+                    <div class="status-item">
+                        <div class="status-dot" id="speech-status"></div>
+                        <span>Speech Recognition</span>
+                    </div>
+                    <div class="status-item">
+                        <div class="status-dot" id="hands-status"></div>
+                        <span>Hand Tracking</span>
+                    </div>
+                    <div class="status-item">
+                        <div class="status-dot" id="ai-status"></div>
+                        <span>AI Processing</span>
+                    </div>
+                    <div class="status-item">
+                        <div class="status-dot" id="tts-status"></div>
+                        <span>Text-to-Speech</span>
+                    </div>
+                    <div class="status-item">
+                        <div class="status-dot status-active" id="render-status"></div>
+                        <span>3D Rendering</span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Command Hints -->
+            <div class="command-hints">
+                <h4>💬 Try saying:</h4>
+                <div class="hint-tags">
+                    <span class="hint-tag" onclick="simulateVoiceCommand('Hello Lexi')">"Hello Lexi"</span>
+                    <span class="hint-tag" onclick="simulateVoiceCommand('Dance for me')">"Dance for me"</span>
+                    <span class="hint-tag" onclick="simulateVoiceCommand('Do a backflip')">"Do a backflip"</span>
+                    <span class="hint-tag" onclick="simulateVoiceCommand('Wave your hand')">"Wave your hand"</span>
+                    <span class="hint-tag" onclick="simulateVoiceCommand('Jump around')">"Jump around"</span>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Voice Activity Indicator -->
+        <div class="voice-indicator" id="voice-indicator">
+            <div class="voice-ring"></div>
+            <div class="voice-pulse"></div>
+        </div>
+        
+        <!-- Live Transcript -->
+        <div class="transcript-container" id="transcript-container">
+            <div class="transcript-header">
+                <span class="transcript-label">🎤 Voice Input</span>
+                <div class="loading-spinner" id="ai-loading"></div>
+            </div>
+            <div class="transcript-content">
+                <p id="transcript-text">Listening...</p>
+                <p id="response-text" class="ai-response"></p>
+            </div>
+        </div>
+        
+        <!-- Control Panel -->
+        <div class="control-panel">
+            <button class="control-btn primary" id="init-btn">
+                <span class="btn-icon">🚀</span>
+                <span class="btn-text">Initialize Lexi</span>
+            </button>
+            
+            <button class="control-btn" id="voice-toggle">
+                <span class="btn-icon">🎤</span>
+                <span class="btn-text">Voice Control</span>
+            </button>
+            
+            <button class="control-btn" id="hands-toggle">
+                <span class="btn-icon">✋</span>
+                <span class="btn-text">Hand Tracking</span>
+            </button>
+            
+            <button class="control-btn" id="fullscreen-btn">
+                <span class="btn-icon">📺</span>
+                <span class="btn-text">Fullscreen</span>
+            </button>
+            
+            <button class="control-btn secondary" id="reset-btn">
+                <span class="btn-icon">🔄</span>
+                <span class="btn-text">Reset</span>
+            </button>
+        </div>
+        
+        <!-- Hand Gesture Overlay -->
+        <div class="gesture-overlay" id="gesture-overlay">
+            <div class="gesture-indicator" id="gesture-indicator">
+                <span id="gesture-text">👋 Wave detected</span>
+            </div>
+        </div>
+        
+        <!-- Loading Screen -->
+        <div class="loading-screen" id="loading-screen">
+            <div class="loading-content">
+                <div class="loading-logo">🤖</div>
+                <h2>Initializing Lexi AI</h2>
+                <div class="loading-progress">
+                    <div class="progress-bar" id="progress-bar"></div>
+                </div>
+                <p id="loading-status">Setting up 3D environment...</p>
+            </div>
+        </div>
+        
+        <!-- Settings Panel -->
+        <div class="settings-panel" id="settings-panel">
+            <h3>⚙️ Settings</h3>
+            <div class="setting-group">
+                <label>Voice Sensitivity</label>
+                <input type="range" id="voice-sensitivity" min="0" max="100" value="80">
+            </div>
+            <div class="setting-group">
+                <label>Animation Speed</label>
+                <input type="range" id="animation-speed" min="0.5" max="2" step="0.1" value="1">
+            </div>
+            <div class="setting-group">
+                <label>AI Response Style</label>
+                <select id="ai-personality">
+                    <option value="friendly">Friendly</option>
+                    <option value="professional">Professional</option>
+                    <option value="playful">Playful</option>
+                    <option value="assistant">Assistant</option>
+                </select>
+            </div>
+        </div>
+        
+        <!-- Settings Toggle -->
+        <button class="settings-toggle" id="settings-toggle">⚙️</button>
+    </div>
+
+    <script>
+        // Global variables
+        let scene, camera, renderer, lexiModel;
+        let webcamStream;
+        let recognition;
+        let isListening = false;
+        let handsDetected = false;
+        let animationSpeed = 1;
+        let currentAnimation = null;
+        
+        // Animation states
+        const animations = {
+            idle: { rotation: { x: 0, y: 0, z: 0 }, position: { x: 0, y: 0, z: 0 } },
+            wave: { rotation: { x: 0.2, y: 0.5, z: 0.1 }, position: { x: 0.2, y: 0.1, z: 0 } },
+            dance: { rotation: { x: 0.3, y: 0, z: 0.2 }, position: { x: 0, y: 0.2, z: 0 } },
+            jump: { position: { x: 0, y: 0.5, z: 0 } },
+            backflip: { rotation: { x: Math.PI * 2, y: 0, z: 0 } }
+        };
+
+        // Initialize the application with better error handling
+        async function init() {
+            console.log('Starting Lexi initialization...');
+            
+            showLoadingStep("Testing microphone access...", 10);
+            const micAccess = await testMicrophone();
+            if (!micAccess) {
+                hideLoadingScreen();
+                return;
+            }
+            
+            showLoadingStep("Initializing 3D environment...", 20);
+            await initThreeJS();
+            
+            showLoadingStep("Setting up webcam...", 40);
+            await initWebcam();
+            
+            showLoadingStep("Initializing speech recognition...", 60);
+            const speechInit = initSpeechRecognition();
+            
+            showLoadingStep("Setting up hand tracking...", 80);
+            initHandTracking();
+            
+            showLoadingStep("Finalizing setup...", 90);
+            
+            // Test text-to-speech
+            if ('speechSynthesis' in window) {
+                updateStatus('tts-status', true);
+                console.log('Text-to-speech available');
+            } else {
+                console.warn('Text-to-speech not supported');
+                updateStatus('tts-status', false);
+            }
+            
+            showLoadingStep("Ready! 🚀", 100);
+            await delay(1000);
+            
+            hideLoadingScreen();
+            updateStatus('render-status', true);
+            
+            // Auto-start voice recognition after initialization
+            if (speechInit) {
+                updateTranscript('✅ Lexi is ready! Click "Voice Control" to start listening, or try the command buttons above.');
+                
+                // Speak welcome message
+                setTimeout(() => {
+                    const welcomeMessage = "Hello! I'm Lexi, your AI assistant. I'm ready to listen to your voice commands!";
+                    updateResponse(welcomeMessage);
+                    speakResponse(welcomeMessage);
+                    performAnimation('wave');
+                }, 1500);
+            } else {
+                updateTranscript('⚠️ Voice recognition not available. You can still interact using the command buttons above.');
+            }
+            
+            // Start render loop
+            animate();
+            console.log('Lexi initialization complete!');
+        }
+
+        // Initialize Three.js
+        async function initThreeJS() {
+            const canvas = document.getElementById('three-canvas');
+            
+            // Scene
+            scene = new THREE.Scene();
+            
+            // Camera
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 0, 5);
+            
+            // Renderer
+            renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setClearColor(0x000000, 0);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            
+            // Lighting
+            const ambientLight = new THREE.AmbientLight(0x404040, 0.6);
+            scene.add(ambientLight);
+            
+            const directionalLight = new THREE.DirectionalLight(0x64ffda, 1);
+            directionalLight.position.set(5, 5, 5);
+            directionalLight.castShadow = true;
+            scene.add(directionalLight);
+            
+            const pointLight = new THREE.PointLight(0x00bcd4, 0.8, 10);
+            pointLight.position.set(-5, 3, 2);
+            scene.add(pointLight);
+            
+            // Create Lexi model (geometric representation)
+            createLexiModel();
+            
+            // Handle window resize
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        // Create a geometric representation of Lexi
+        function createLexiModel() {
+            const lexiGroup = new THREE.Group();
+            
+            // Body (main cylinder)
+            const bodyGeometry = new THREE.CylinderGeometry(0.8, 1.2, 3, 8);
+            const bodyMaterial = new THREE.MeshPhongMaterial({ 
+                color: 0x64ffda,
+                transparent: true,
+                opacity: 0.8,
+                emissive: 0x001122
+            });
+            const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
+            body.castShadow = true;
+            lexiGroup.add(body);
+            
+            // Head (sphere)
+            const headGeometry = new THREE.SphereGeometry(0.8, 12, 8);
+            const headMaterial = new THREE.MeshPhongMaterial({ 
+                color: 0x00bcd4,
+                transparent: true,
+                opacity: 0.9,
+                emissive: 0x002244
+            });
+            const head = new THREE.Mesh(headGeometry, headMaterial);
+            head.position.y = 2.2;
+            head.castShadow = true;
+            lexiGroup.add(head);
+            
+            // Eyes
+            const eyeGeometry = new THREE.SphereGeometry(0.15, 8, 6);
+            const eyeMaterial = new THREE.MeshPhongMaterial({ 
+                color: 0xffffff,
+                emissive: 0x64ffda,
+                emissiveIntensity: 0.5
+            });
+            
+            const leftEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+            leftEye.position.set(-0.25, 2.3, 0.6);
+            lexiGroup.add(leftEye);
+            
+            const rightEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+            rightEye.position.set(0.25, 2.3, 0.6);
+            lexiGroup.add(rightEye);
+            
+            // Arms
+            const armGeometry = new THREE.CylinderGeometry(0.2, 0.3, 2, 6);
+            const armMaterial = new THREE.MeshPhongMaterial({ 
+                color: 0x4fc3f7,
+                transparent: true,
+                opacity: 0.7
+            });
+            
+            const leftArm = new THREE.Mesh(armGeometry, armMaterial);
+            leftArm.position.set(-1.2, 0.5, 0);
+            leftArm.rotation.z = -0.3;
+            leftArm.castShadow = true;
+            lexiGroup.add(leftArm);
+            
+            const rightArm = new THREE.Mesh(armGeometry, armMaterial);
+            rightArm.position.set(1.2, 0.5, 0);
+            rightArm.rotation.z = 0.3;
+            rightArm.castShadow = true;
+            lexiGroup.add(rightArm);
+            
+            // Add some floating particles around Lexi
+            const particleGeometry = new THREE.SphereGeometry(0.05, 4, 4);
+            const particleMaterial = new THREE.MeshPhongMaterial({ 
+                color: 0x64ffda,
+                emissive: 0x64ffda,
+                emissiveIntensity: 0.5,
+                transparent: true,
+                opacity: 0.8
+            });
+            
+            for (let i = 0; i < 20; i++) {
+                const particle = new THREE.Mesh(particleGeometry, particleMaterial);
+                particle.position.set(
+                    (Math.random() - 0.5) * 6,
+                    (Math.random() - 0.5) * 6,
+                    (Math.random() - 0.5) * 4
+                );
+                particle.userData = {
+                    originalY: particle.position.y,
+                    floatSpeed: Math.random() * 0.02 + 0.01
+                };
+                lexiGroup.add(particle);
+            }
+            
+            lexiModel = lexiGroup;
+            scene.add(lexiModel);
+        }
+
+        // Initialize webcam
+        async function initWebcam() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { width: 1280, height: 720 } 
+                });
+                const video = document.getElementById('webcam');
+                video.srcObject = stream;
+                webcamStream = stream;
+                updateStatus('webcam-status', true);
+                return true;
+            } catch (error) {
+                console.error('Webcam initialization failed:', error);
+                updateStatus('webcam-status', false);
+                return false;
+            }
+        }
+
+        // Initialize speech recognition
+        function initSpeechRecognition() {
+            console.log('Initializing speech recognition...');
+            
+            // Check for speech recognition support
+            if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+                console.error('Speech recognition not supported in this browser');
+                updateTranscript('Speech recognition not supported in this browser. Please use Chrome, Edge, or Safari.');
+                updateStatus('speech-status', false);
+                return false;
+            }
+
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            recognition = new SpeechRecognition();
+            
+            // Configure recognition settings
+            recognition.continuous = true;
+            recognition.interimResults = true;
+            recognition.lang = 'en-US';
+            recognition.maxAlternatives = 1;
+            
+            console.log('Speech recognition configured');
+            
+            recognition.onstart = () => {
+                console.log('Speech recognition started');
+                isListening = true;
+                updateStatus('speech-status', true);
+                showVoiceIndicator(true);
+                updateTranscript('🎤 Listening... (speak now)');
+            };
+            
+            recognition.onresult = (event) => {
+                console.log('Speech recognition result received');
+                let finalTranscript = '';
+                let interimTranscript = '';
+                
+                for (let i = event.resultIndex; i < event.results.length; i++) {
+                    const transcript = event.results[i][0].transcript;
+                    const confidence = event.results[i][0].confidence;
+                    
+                    console.log(`Transcript: "${transcript}", Confidence: ${confidence}, Final: ${event.results[i].isFinal}`);
+                    
+                    if (event.results[i].isFinal) {
+                        finalTranscript += transcript;
+                    } else {
+                        interimTranscript += transcript;
+                    }
+                }
+                
+                // Show interim results
+                if (interimTranscript) {
+                    updateTranscript(`🎤 "${interimTranscript.trim()}" (processing...)`);
+                }
+                
+                // Process final results
+                if (finalTranscript.trim()) {
+                    console.log('Processing final transcript:', finalTranscript);
+                    updateTranscript(`You said: "${finalTranscript.trim()}"`);
+                    processVoiceCommand(finalTranscript.trim());
+                }
+            };
+            
+            recognition.onerror = (event) => {
+                console.error('Speech recognition error:', event.error);
+                
+                let errorMessage = 'Speech recognition error: ';
+                switch(event.error) {
+                    case 'no-speech':
+                        errorMessage += 'No speech detected. Try speaking louder.';
+                        break;
+                    case 'audio-capture':
+                        errorMessage += 'Audio capture failed. Check microphone permissions.';
+                        break;
+                    case 'not-allowed':
+                        errorMessage += 'Microphone access denied. Please allow microphone access.';
+                        break;
+                    case 'network':
+                        errorMessage += 'Network error. Check your internet connection.';
+                        break;
+                    case 'service-not-allowed':
+                        errorMessage += 'Speech service not allowed. Try using HTTPS.';
+                        break;
+                    default:
+                        errorMessage += event.error;
+                }
+                
+                updateTranscript(errorMessage);
+                updateStatus('speech-status', false);
+                showVoiceIndicator(false);
+                
+                // Auto-restart after error (except for permission errors)
+                if (event.error !== 'not-allowed' && event.error !== 'service-not-allowed') {
+                    setTimeout(() => {
+                        if (document.getElementById('voice-toggle').classList.contains('active')) {
+                            console.log('Restarting speech recognition after error...');
+                            startVoiceRecognition();
+                        }
+                    }, 2000);
+                }
+            };
+            
+            recognition.onend = () => {
+                console.log('Speech recognition ended');
+                isListening = false;
+                updateStatus('speech-status', false);
+                showVoiceIndicator(false);
+                
+                // Auto-restart if voice control is still active
+                setTimeout(() => {
+                    if (document.getElementById('voice-toggle').classList.contains('active') && !isListening) {
+                        console.log('Auto-restarting speech recognition...');
+                        startVoiceRecognition();
+                    }
+                }, 500);
+            };
+            
+            updateStatus('speech-status', false);
+            return true;
+        }
+
+        // Initialize hand tracking (simplified version without MediaPipe dependencies)
+        function initHandTracking() {
+            // Simulated hand tracking for demo purposes
+            updateStatus('hands-status', true);
+            
+            // Add mouse interaction as hand gesture simulation
+            const canvas = document.getElementById('three-canvas');
+            canvas.addEventListener('mousemove', (event) => {
+                const x = (event.clientX / window.innerWidth) * 2 - 1;
+                const y = -(event.clientY / window.innerHeight) * 2 + 1;
+                
+                // Simulate hand gesture based on mouse position
+                if (Math.abs(x) > 0.8 || Math.abs(y) > 0.8) {
+                    showGesture('👋 Hand movement detected');
+                    performAnimation('wave');
+                }
+            });
+            
+            canvas.addEventListener('click', () => {
+                showGesture('👆 Tap detected');
+                performAnimation('jump');
+            });
+        }
+
+        // Process voice commands with improved responses
+        function processVoiceCommand(command) {
+            const cmd = command.toLowerCase().trim();
+            console.log('Processing voice command:', cmd);
+            
+            showAIProcessing(true);
+            updateTranscript(`You: "${command}"`);
+            
+            // Immediate feedback
+            performAnimation('wave'); // Show that we heard something
+            
+            setTimeout(() => {
+                let response = '';
+                let animation = 'idle';
+                
+                // Get current personality
+                const personality = document.getElementById('ai-personality').value;
+                const responses = personalities[personality] || personalities.friendly;
+                
+                // Enhanced command processing
+                if (cmd.includes('hello') || cmd.includes('hi') || cmd.includes('hey')) {
+                    response = responses.greetings[Math.floor(Math.random() * responses.greetings.length)];
+                    animation = 'wave';
+                } else if (cmd.includes('dance') || cmd.includes('dancing')) {
+                    response = "🎵 Let's dance! Here I go! 💃";
+                    animation = 'dance';
+                } else if (cmd.includes('backflip') || cmd.includes('flip') || cmd.includes('somersault')) {
+                    response = "🤸‍♀️ Watch this amazing backflip!";
+                    animation = 'backflip';
+                } else if (cmd.includes('wave') || cmd.includes('waving')) {
+                    response = "👋 Waving hello to you!";
+                    animation = 'wave';
+                } else if (cmd.includes('jump') || cmd.includes('hop') || cmd.includes('bounce')) {
+                    response = "🦘 Bouncing with joy!";
+                    animation = 'jump';
+                } else if (cmd.includes('stop') || cmd.includes('calm') || cmd.includes('relax')) {
+                    response = "😌 Returning to a calm state.";
+                    animation = 'idle';
+                } else if (cmd.includes('how are you') || cmd.includes('how do you feel')) {
+                    response = "I'm feeling fantastic and ready to help! ✨";
+                    animation = 'wave';
+                } else if (cmd.includes('what can you do') || cmd.includes('what are your abilities')) {
+                    response = "I can dance, jump, wave, do backflips, and chat with you! Try giving me commands!";
+                    animation = 'dance';
+                } else if (cmd.includes('thank you') || cmd.includes('thanks')) {
+                    response = "You're very welcome! Always happy to help! 😊";
+                    animation = 'wave';
+                } else if (cmd.includes('goodbye') || cmd.includes('bye') || cmd.includes('see you')) {
+                    response = "Goodbye! It was great talking with you! 👋";
+                    animation = 'wave';
+                } else {
+                    // Use AI-style response for unknown commands
+                    response = `I heard "${command}" - that's interesting! I can dance, jump, wave, or do backflips. What would you like me to try?`;
+                    animation = 'wave';
+                }
+                
+                console.log('Generated response:', response);
+                updateResponse(response);
+                performAnimation(animation);
+                speakResponse(response);
+                showAIProcessing(false);
+                
+                // Show success feedback
+                updateStatus('ai-status', true);
+                setTimeout(() => updateStatus('ai-status', false), 2000);
+                
+            }, 800); // Slight delay for more natural feel
+        }
+
+        // Perform animations
+        function performAnimation(animationType) {
+            if (!lexiModel) return;
+            
+            currentAnimation = animationType;
+            const targetAnim = animations[animationType] || animations.idle;
+            
+            // Animate rotation
+            if (targetAnim.rotation) {
+                gsap.to(lexiModel.rotation, {
+                    duration: 1 / animationSpeed,
+                    x: targetAnim.rotation.x,
+                    y: targetAnim.rotation.y,
+                    z: targetAnim.rotation.z,
+                    ease: "power2.inOut"
+                });
+            }
+            
+            // Animate position
+            if (targetAnim.position) {
+                gsap.to(lexiModel.position, {
+                    duration: 1 / animationSpeed,
+                    x: targetAnim.position.x,
+                    y: targetAnim.position.y,
+                    z: targetAnim.position.z,
+                    ease: "power2.inOut",
+                    yoyo: animationType === 'jump',
+                    repeat: animationType === 'jump' ? 1 : 0
+                });
+            }
+            
+            // Special animation for dance
+            if (animationType === 'dance') {
+                const danceLoop = () => {
+                    if (currentAnimation === 'dance') {
+                        gsap.to(lexiModel.rotation, {
+                            duration: 0.5,
+                            y: lexiModel.rotation.y + Math.PI / 4,
+                            ease: "power2.inOut",
+                            onComplete: danceLoop
+                        });
+                    }
+                };
+                danceLoop();
+            }
+            
+            // Reset to idle after animation completes
+            if (animationType !== 'idle' && animationType !== 'dance') {
+                setTimeout(() => {
+                    if (currentAnimation === animationType) {
+                        performAnimation('idle');
+                    }
+                }, 2000);
+            }
+        }
+
+        // Text-to-speech
+        function speakResponse(text) {
+            if ('speechSynthesis' in window) {
+                updateStatus('tts-status', true);
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.rate = 0.9;
+                utterance.pitch = 1.1;
+                utterance.volume = 0.8;
+                
+                utterance.onend = () => {
+                    updateStatus('tts-status', false);
+                };
+                
+                speechSynthesis.speak(utterance);
+            }
+        }
+
+        // Animation loop
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            if (lexiModel) {
+                // Continuous floating animation for particles
+                lexiModel.children.forEach(child => {
+                    if (child.userData && child.userData.floatSpeed) {
+                        child.position.y = child.userData.originalY + Math.sin(Date.now() * child.userData.floatSpeed) * 0.2;
+                        child.rotation.y += 0.01;
+                    }
+                });
+                
+                // Subtle breathing animation for main body
+                if (currentAnimation === 'idle') {
+                    const breathe = Math.sin(Date.now() * 0.002) * 0.05;
+                    lexiModel.children[0].scale.y = 1 + breathe;
+                }
+            }
+            
+            renderer.render(scene, camera);
+        }
+
+        // Window resize handler
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // UI Helper functions
+        function updateStatus(statusId, isActive) {
+            const dot = document.getElementById(statusId);
+            if (dot) {
+                if (isActive) {
+                    dot.classList.add('status-active');
+                } else {
+                    dot.classList.remove('status-active');
+                }
+            }
+        }
+
+        function showVoiceIndicator(show) {
+            const indicator = document.getElementById('voice-indicator');
+            if (show) {
+                indicator.classList.add('active');
+            } else {
+                indicator.classList.remove('active');
+            }
+        }
+
+        function updateTranscript(text) {
+            document.getElementById('transcript-text').textContent = text;
+        }
+
+        function updateResponse(text) {
+            document.getElementById('response-text').textContent = `Lexi: ${text}`;
+        }
+
+        function showAIProcessing(show) {
+            const spinner = document.getElementById('ai-loading');
+            updateStatus('ai-status', show);
+            if (show) {
+                spinner.classList.add('active');
+            } else {
+                spinner.classList.remove('active');
+            }
+        }
+
+        function showGesture(gestureText) {
+            const overlay = document.getElementById('gesture-overlay');
+            const text = document.getElementById('gesture-text');
+            text.textContent = gestureText;
+            overlay.classList.add('active');
+            
+            setTimeout(() => {
+                overlay.classList.remove('active');
+            }, 2000);
+        }
+
+        function showLoadingStep(message, progress) {
+            document.getElementById('loading-status').textContent = message;
+            document.getElementById('progress-bar').style.width = progress + '%';
+        }
+
+        function hideLoadingScreen() {
+            const loadingScreen = document.getElementById('loading-screen');
+            loadingScreen.classList.add('hidden');
+            setTimeout(() => {
+                loadingScreen.style.display = 'none';
+            }, 500);
+        }
+
+        function delay(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+
+        // Simulate voice command (for demo purposes)
+        function simulateVoiceCommand(command) {
+            if (!isListening) {
+                startVoiceRecognition();
+            }
+            processVoiceCommand(command);
+        }
+
+        // Control functions with better error handling
+        function startVoiceRecognition() {
+            console.log('Attempting to start voice recognition...');
+            
+            if (!recognition) {
+                console.error('Speech recognition not initialized');
+                updateTranscript('❌ Speech recognition not available. Please initialize first.');
+                return;
+            }
+            
+            if (isListening) {
+                console.log('Already listening...');
+                return;
+            }
+            
+            try {
+                recognition.start();
+                console.log('Speech recognition start() called');
+                document.getElementById('voice-toggle').classList.add('active');
+                updateTranscript('🎤 Starting microphone... Please allow access when prompted.');
+            } catch (error) {
+                console.error('Error starting speech recognition:', error);
+                updateTranscript('❌ Could not start voice recognition. Please check microphone permissions.');
+                updateStatus('speech-status', false);
+            }
+        }
+
+        function stopVoiceRecognition() {
+            console.log('Stopping voice recognition...');
+            if (recognition && isListening) {
+                try {
+                    recognition.stop();
+                    document.getElementById('voice-toggle').classList.remove('active');
+                    updateTranscript('🔇 Voice recognition stopped.');
+                } catch (error) {
+                    console.error('Error stopping speech recognition:', error);
+                }
+            }
+        }
+
+        // Test microphone access
+        async function testMicrophone() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                console.log('Microphone access granted');
+                
+                // Stop the test stream
+                stream.getTracks().forEach(track => track.stop());
+                return true;
+            } catch (error) {
+                console.error('Microphone access denied:', error);
+                updateTranscript('❌ Microphone access required for voice control. Please allow microphone access and refresh the page.');
+                return false;
+            }
+        }
+
+        function toggleFullscreen() {
+            if (document.fullscreenElement) {
+                document.exitFullscreen();
+            } else {
+                document.documentElement.requestFullscreen();
+            }
+        }
+
+        function resetApplication() {
+            // Stop all active processes
+            stopVoiceRecognition();
+            
+            // Reset Lexi to idle
+            performAnimation('idle');
+            
+            // Clear transcript
+            updateTranscript('Listening...');
+            updateResponse('');
+            
+            // Reset all status indicators
+            updateStatus('speech-status', false);
+            updateStatus('hands-status', true);
+            updateStatus('ai-status', false);
+            updateStatus('tts-status', false);
+            
+            console.log('Application reset');
+        }
+
+        // Event listeners
+        document.addEventListener('DOMContentLoaded', () => {
+            // Initialize button
+            document.getElementById('init-btn').addEventListener('click', init);
+            
+            // Voice control toggle with permission handling
+            document.getElementById('voice-toggle').addEventListener('click', async () => {
+                console.log('Voice toggle clicked');
+                
+                if (isListening) {
+                    stopVoiceRecognition();
+                } else {
+                    // Test microphone access before starting
+                    const micAccess = await testMicrophone();
+                    if (micAccess) {
+                        startVoiceRecognition();
+                    } else {
+                        updateTranscript('❌ Please allow microphone access to use voice control.');
+                    }
+                }
+            });
+            
+            // Hand tracking toggle
+            document.getElementById('hands-toggle').addEventListener('click', () => {
+                handsDetected = !handsDetected;
+                updateStatus('hands-status', handsDetected);
+                const btn = document.getElementById('hands-toggle');
+                btn.classList.toggle('active');
+            });
+            
+            // Fullscreen toggle
+            document.getElementById('fullscreen-btn').addEventListener('click', toggleFullscreen);
+            
+            // Reset button
+            document.getElementById('reset-btn').addEventListener('click', resetApplication);
+            
+            // Settings toggle
+            document.getElementById('settings-toggle').addEventListener('click', () => {
+                const panel = document.getElementById('settings-panel');
+                panel.classList.toggle('active');
+            });
+            
+            // Settings controls
+            document.getElementById('animation-speed').addEventListener('input', (e) => {
+                animationSpeed = parseFloat(e.target.value);
+            });
+            
+            document.getElementById('voice-sensitivity').addEventListener('input', (e) => {
+                const sensitivity = parseInt(e.target.value);
+                if (recognition) {
+                    // Adjust recognition sensitivity (implementation depends on browser)
+                    console.log('Voice sensitivity set to:', sensitivity);
+                }
+            });
+            
+            document.getElementById('ai-personality').addEventListener('change', (e) => {
+                const personality = e.target.value;
+                console.log('AI personality set to:', personality);
+                // This would affect response generation in a real implementation
+            });
+            
+            // Keyboard shortcuts
+            document.addEventListener('keydown', (e) => {
+                switch(e.key.toLowerCase()) {
+                    case ' ':
+                        e.preventDefault();
+                        if (isListening) {
+                            stopVoiceRecognition();
+                        } else {
+                            startVoiceRecognition();
+                        }
+                        break;
+                    case 'r':
+                        if (e.ctrlKey) {
+                            e.preventDefault();
+                            resetApplication();
+                        }
+                        break;
+                    case 'f':
+                        if (e.ctrlKey) {
+                            e.preventDefault();
+                            toggleFullscreen();
+                        }
+                        break;
+                }
+            });
+        });
+
+        // Add GSAP for smooth animations (fallback to basic animations if not available)
+        const gsap = {
+            to: (target, options) => {
+                const duration = (options.duration || 1) * 1000;
+                const startTime = Date.now();
+                const startValues = {};
+                
+                // Get starting values
+                Object.keys(options).forEach(key => {
+                    if (key !== 'duration' && key !== 'ease' && key !== 'onComplete' && key !== 'yoyo' && key !== 'repeat') {
+                        startValues[key] = target[key];
+                    }
+                });
+                
+                const animate = () => {
+                    const elapsed = Date.now() - startTime;
+                    const progress = Math.min(elapsed / duration, 1);
+                    
+                    // Easing function (simplified)
+                    const easeProgress = options.ease === "power2.inOut" ? 
+                        progress < 0.5 ? 2 * progress * progress : 1 - Math.pow(-2 * progress + 2, 2) / 2 :
+                        progress;
+                    
+                    // Update values
+                    Object.keys(options).forEach(key => {
+                        if (key !== 'duration' && key !== 'ease' && key !== 'onComplete' && key !== 'yoyo' && key !== 'repeat') {
+                            const start = startValues[key];
+                            const end = options[key];
+                            target[key] = start + (end - start) * easeProgress;
+                        }
+                    });
+                    
+                    if (progress < 1) {
+                        requestAnimationFrame(animate);
+                    } else {
+                        // Handle yoyo and repeat
+                        if (options.yoyo && options.repeat > 0) {
+                            // Reverse animation
+                            Object.keys(options).forEach(key => {
+                                if (key !== 'duration' && key !== 'ease' && key !== 'onComplete' && key !== 'yoyo' && key !== 'repeat') {
+                                    const temp = startValues[key];
+                                    startValues[key] = options[key];
+                                    options[key] = temp;
+                                }
+                            });
+                            options.repeat--;
+                            animate();
+                        } else if (options.onComplete) {
+                            options.onComplete();
+                        }
+                    }
+                };
+                
+                animate();
+            }
+        };
+
+        // Demo responses for different personalities
+        const personalities = {
+            friendly: {
+                greetings: ["Hi there! Great to see you!", "Hello friend! How are you doing?", "Hey! What's up?"],
+                commands: ["Sure thing!", "Absolutely!", "Coming right up!", "You got it!"],
+                unknown: ["Hmm, I'm not sure about that, but I'm here to help!", "That's interesting! Tell me more."]
+            },
+            professional: {
+                greetings: ["Good day. How may I assist you?", "Hello. I'm ready to help.", "Greetings. What can I do for you?"],
+                commands: ["Executing command.", "Processing request.", "Understood."],
+                unknown: ["I don't have information on that topic.", "Could you please clarify your request?"]
+            },
+            playful: {
+                greetings: ["Hiya! Ready to have some fun? 🎉", "Woohoo! You're here! 🎈", "Hey hey! What adventure today? 🚀"],
+                commands: ["Ooh, fun! Let's do it! ✨", "Yay! This is exciting! 🎊", "Awesome sauce! 🌟"],
+                unknown: ["Oopsie! That's a mystery to me! 🤔", "Hmm, that's a puzzler! Got anything else? 🧩"]
+            },
+            assistant: {
+                greetings: ["I'm your AI assistant, ready to help.", "Assistant mode activated.", "How can I assist you today?"],
+                commands: ["Command acknowledged.", "Processing your request.", "Task initiated."],
+                unknown: ["Command not recognized. Please try again.", "Unable to process that request."]
+            }
+        };
+
+        // Advanced features placeholder functions
+        function connectToAI() {
+            // This would connect to a real AI service like OpenAI, Claude, etc.
+            updateStatus('ai-status', true);
+            console.log('AI service connected (simulated)');
+        }
+
+        function processWithAI(input) {
+            // This would send the input to an AI service and get a response
+            const personality = document.getElementById('ai-personality').value;
+            const responses = personalities[personality] || personalities.friendly;
+            
+            // Simple keyword matching for demo
+            if (input.toLowerCase().includes('hello') || input.toLowerCase().includes('hi')) {
+                return responses.greetings[Math.floor(Math.random() * responses.greetings.length)];
+            } else if (input.toLowerCase().includes('dance') || input.toLowerCase().includes('jump') || input.toLowerCase().includes('wave')) {
+                return responses.commands[Math.floor(Math.random() * responses.commands.length)];
+            } else {
+                return responses.unknown[Math.floor(Math.random() * responses.unknown.length)];
+            }
+        }
+
+        // Initialize on page load
+        window.addEventListener('load', () => {
+            console.log('Lexi AI Assistant loaded. Click "Initialize Lexi" to start!');
+            
+            // Auto-hide loading screen after a delay if not manually initialized
+            setTimeout(() => {
+                if (document.getElementById('loading-screen').style.display !== 'none') {
+                    console.log('Auto-initializing...');
+                    init();
+                }
+            }, 3000);
+        });
+
+        // Error handling
+        window.addEventListener('error', (e) => {
+            console.error('Application error:', e.error);
+            updateResponse('Sorry, I encountered an error. Please try resetting the application.');
+        });
+
+        // Performance monitoring
+        let frameCount = 0;
+        let lastTime = Date.now();
+        
+        function updatePerformanceStats() {
+            frameCount++;
+            const now = Date.now();
+            
+            if (now - lastTime >= 1000) {
+                const fps = Math.round((frameCount * 1000) / (now - lastTime));
+                console.log(`Performance: ${fps} FPS`);
+                frameCount = 0;
+                lastTime = now;
+            }
+        }
+
+        // Add performance monitoring to animation loop
+        const originalAnimate = animate;
+        animate = function() {
+            updatePerformanceStats();
+            originalAnimate();
+        };
+    </script>
+</body>
+</html>
